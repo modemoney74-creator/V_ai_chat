@@ -166,6 +166,37 @@ def main():
     app.run_polling()
 
 
+
+def main():
+    if not BOT_TOKEN or not AI_API_KEY:
+        raise RuntimeError("BOT_TOKEN و AI_API_KEY مطلوبان")
+
+    host = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+    port = int(os.environ.get("PORT", "10000"))
+
+    if not host:
+        raise RuntimeError("Render hostname is missing")
+
+    app = Application.builder().token(BOT_TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("reset", reset))
+    app.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, chat)
+    )
+
+    print("V-ai chat is starting on Render...")
+
+    app.run_webhook(
+        listen="0.0.0.0",
+        port=port,
+        url_path=BOT_TOKEN,
+        webhook_url=f"https://{host}/{BOT_TOKEN}",
+        drop_pending_updates=True,
+    )
+
+
 if __name__ == "__main__":
     main()
+    
   
