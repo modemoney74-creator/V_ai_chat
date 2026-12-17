@@ -14,7 +14,7 @@ from telegram.ext import (
     CallbackQueryHandler, ContextTypes, filters,
 )
 
-# V-ai chat V3
+# V-ai chat V4 - improved delete handling
 BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN")
 AI_API_KEY = os.getenv("AI_API_KEY")
 AI_MODEL = os.getenv("AI_MODEL", "openrouter/auto")
@@ -197,6 +197,12 @@ async def open_chat(update, context):
 async def ask_delete(update, context):
     uid = update.effective_user.id
     cid = get_active(uid)
+    # Save the user's delete-command message so we can try to remove it too.
+    if cid and update.effective_message:
+        try:
+            remember_bot_message(cid, update.effective_chat.id, update.effective_message.message_id)
+        except Exception:
+            pass
     if not cid:
         await show_home(update, context, "ماكو محادثة مفتوحة حالياً. اختار محادثة من المحفوظات أو ابدأ وحدة جديدة.")
         return
@@ -229,7 +235,7 @@ async def delete_callback(update, context):
         await q.message.reply_text("ماكو محادثة مفتوحة للحذف.", reply_markup=main_keyboard())
         return
 
-    # Best-effort removal of bot replies previously sent for this conversation.
+    # Best-effort removal of tracked user messages and bot replies for this conversation.
     # Telegram may reject deletion for messages outside its allowed deletion window.
     for item in get_bot_messages(cid):
         try:
@@ -276,17 +282,22 @@ async def ask_ai(uid, cid, message):
 async def chat(update, context):
     uid = update.effective_user.id
     message = update.message.text.strip()
+    # Match the delete command even if the emoji is at the end or omitted.
+    command_text = re.sub(r"[^\\u0600-\\u06FF\\s]", " ", message)
+    command_text = re.sub(r"\\s+", " ", command_text).strip()
+    if "امسح كل شي" in command_text or "امسح كل شيء" in command_text or "مسح كل شي" in command_text:
+        await ask_delete(update,context); return
     if message in ["✨ محادثة جديدة","محادثة جديدة"]:
         await new_chat(update,context); return
     if message in ["📚 محادثاتي","محادثاتي"]:
         await show_chats(update,context); return
-    if message in ["🗑 امسح كل شي","امسح كل شي"]:
-        await ask_delete(update,context); return
     if not BOT_TOKEN or not AI_API_KEY:
         await update.message.reply_text("إعدادات البوت غير مكتملة."); return
     cid = get_active(uid)
     if not cid:
         cid = create_conversation(uid)
+    # Track the user's message as well as the bot's replies for deletion.
+    remember_bot_message(cid, update.effective_chat.id, update.message.message_id)
     await context.bot.send_chat_action(chat_id=update.effective_chat.id,action="typing")
     try:
         answer = await ask_ai(uid,cid,message)
@@ -328,7 +339,7 @@ def main():
     app.add_handler(CallbackQueryHandler(open_chat,pattern=r"^(open:|new_chat$)"))
     app.add_handler(CallbackQueryHandler(delete_callback,pattern=r"^delete_"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,chat))
-    logging.info("V-ai chat V3 started!")
+    logging.info("V-ai chat V4 started!")
     app.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
